@@ -122,6 +122,7 @@ keys = [
     Key([mod], "w", toggle_sticky_windows(), desc="Toggle state of sticky for current window"),
     Key([mod], "grave", lazy.group["scratchpad"].dropdown_toggle("term"), desc="Toggle drop-down terminal"),
     Key([mod], "Escape", lazy.spawn(lock_screen), desc="Lock the screen"),
+    Key([mod, "shift"], "Escape", lazy.spawn(f"{scripts}/screensaver.py"), desc="Start the screensaver"),
     Key([mod, "shift"], "e", lazy.spawn(power_menu), desc="Power menu"),
     Key([mod], "slash", lazy.spawn(f"{scripts}/keybindings.sh"), desc="Show this list of keybindings"),
 ]

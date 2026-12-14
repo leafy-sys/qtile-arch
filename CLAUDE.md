@@ -5,7 +5,9 @@ Personal Qtile setup on Arch Linux, **X11 backend** (not Wayland), Qtile 0.37.x,
 ## Layout
 - `config.py` — everything: keys, groups, layouts, bar, hooks.
 - `scripts/autostart.sh` — run once at login (picom, polkit, wired, nm-applet, xss-lock).
-- `scripts/lock.sh` + `make_lock_image.py` — i3lock with a blurred copy of the wallpaper.
+- `scripts/screensaver.py` — binary rain screensaver (tkinter). Run by xss-lock as its notifier after 10 min idle, by mod+shift+Escape, and inside xsecurelock as the lock screen background (it embeds into `$XSCREENSAVER_WINDOW` when set). `screensaver_aurora.py` is an older alternative.
+- `scripts/idle_times.py` — sets X idle timers at login (ctypes, no xorg-xset): screensaver 10 min, lock 20 min, monitor off 30 min.
+- `scripts/lock.sh` — xsecurelock with the rain behind the password prompt; falls back to i3lock + `make_lock_image.py` (blurred wallpaper) if xsecurelock is missing.
 - `scripts/powermenu.sh`, `scripts/keybindings.sh` — rofi menus.
 - `Assets/` — bar logo, section cap images, SVG icons. `Wallpaper/` — wallpapers.
 - Outside this repo: `~/.config/gsimplecal/config` (popup calendar), `~/.config/rofi/arthur.rasi`.
@@ -15,6 +17,7 @@ Personal Qtile setup on Arch Linux, **X11 backend** (not Wayland), Qtile 0.37.x,
 - Reload with mod+ctrl+r or `qtile cmd-obj -o root -f reload_config`.
 - Log: `~/.local/share/qtile/qtile.log` — check for "Key spec duplicated" after changing keys.
 - `autostart.sh` only runs at login (`startup_once`); reloading doesn't rerun it.
+- To restart xss-lock by hand, spawn it through Qtile (`qtile cmd-obj -o root -f spawn -a "..."`). Started from another app's shell it lands outside the logind session, and `loginctl lock-session` (mod+Escape) stops working.
 
 ## Gotchas
 - `follow_mouse_focus = True`: anything that closes on focus loss closes as soon as the mouse moves toward it. That's why the gsimplecal popup has `close_on_unfocus = 0` and the drop-down terminal has `on_focus_lost_hide = False`. Keep popups toggle-only.
@@ -25,7 +28,7 @@ Personal Qtile setup on Arch Linux, **X11 backend** (not Wayland), Qtile 0.37.x,
 - `qtile.cmd_*` methods no longer exist; use `lazy.spawn(...)` in `mouse_callbacks`.
 
 ## Dependencies
-`python-dbus-fast` (Mpris2 widget), `i3lock`, `xss-lock`, `gsimplecal`, `python-pillow`, `rofi`, `picom`, `flameshot`, `playerctl`, `brightnessctl`, `pactl`.
+`python-dbus-fast` (Mpris2 widget), `xsecurelock`, `i3lock` (fallback), `tk`, `xss-lock`, `gsimplecal`, `python-pillow`, `rofi`, `picom`, `flameshot`, `playerctl`, `brightnessctl`, `pactl`.
 
 ## Preferences
 - Rofi theme: always `arthur`.
