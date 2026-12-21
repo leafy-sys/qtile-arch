@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# Monitor layout first, so everything below starts on the final screens.
+"$HOME/.config/qtile/scripts/monitors.sh"
+
 picom --daemon --config $HOME/.config/qtile/scripts/picom.conf & 
 /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
 /usr/bin/wired &

@@ -50,6 +50,17 @@ def auto_sticky_windows(window):
             and info['name'] == 'Picture-in-Picture'):
         sticky_windows.append(window)
 
+# Multi-monitor: send the focused window to the next/previous screen and
+# follow it there.
+@lazy.function
+def window_to_screen(qtile, step):
+    window = qtile.current_window
+    if window is None or len(qtile.screens) < 2:
+        return
+    index = (qtile.screens.index(qtile.current_screen) + step) % len(qtile.screens)
+    window.togroup(qtile.screens[index].group.name)
+    qtile.focus_screen(index)
+
 # █▄▀ █▀▀ █▄█ █▄▄ █ █▄░█ █▀▄ █▀
 # █░█ ██▄ ░█░ █▄█ █ █░▀█ █▄▀ ▄█
 
@@ -124,6 +135,10 @@ keys = [
     Key([mod], "Escape", lazy.spawn(lock_screen), desc="Lock the screen"),
     Key([mod, "shift"], "Escape", lazy.spawn(f"{scripts}/screensaver.py"), desc="Start the screensaver"),
     Key([mod, "shift"], "e", lazy.spawn(power_menu), desc="Power menu"),
+    Key([mod], "period", lazy.next_screen(), desc="Focus the next monitor"),
+    Key([mod], "comma", lazy.prev_screen(), desc="Focus the previous monitor"),
+    Key([mod, "shift"], "period", window_to_screen(1), desc="Move window to the next monitor"),
+    Key([mod, "shift"], "comma", window_to_screen(-1), desc="Move window to the previous monitor"),
     Key([mod], "slash", lazy.spawn(f"{scripts}/keybindings.sh"), desc="Show this list of keybindings"),
 ]
 
@@ -131,25 +146,66 @@ keys = [
 # █▄█ █▀▄ █▄█ █▄█ █▀▀ ▄█
 
 
-groups = [Group(f"{i+1}", label="⬤") for i in range(9)] #Be careful modifying this, otherwise qtile config will break
+# Two sets of 9 workspaces, one per monitor:
+#   main monitor   "1".."9"    mod+1-9 to show, mod+shift+1-9 to move a window there
+#   second monitor "s1".."s9"  mod+ctrl+1-9 to show, mod+ctrl+shift+1-9 to move a window there
+# Each set only ever appears on its own monitor. With one monitor connected,
+# both sets show on it. Labels are the dots in the bar.
+main_groups = [Group(f"{n}", label="⬤", screen_affinity=0) for n in range(1, 10)]
+second_groups = [Group(f"s{n}", label="⬤", screen_affinity=1) for n in range(1, 10)]
+groups = main_groups + second_groups
 
-for i in groups:
-    keys.extend(
-            [
-                Key(
-                    [mod],
-                    i.name,
-                    lazy.group[i.name].toscreen(),
-                    desc="Switch to group {}".format(i.name),
-                    ),
-                Key(
-                    [mod, "shift"],
-                    i.name,
-                    lazy.window.togroup(i.name, switch_group=True),
-                    desc="Switch to & move focused window to group {}".format(i.name),
-                    ),
-                ]
-            )
+
+def _home_screen(qtile, screen):
+    """The screen index to use, falling back to the main one if unplugged."""
+    return min(screen, len(qtile.screens) - 1)
+
+
+def _show_group(qtile, name, screen):
+    screen = _home_screen(qtile, screen)
+    qtile.groups_map[name].toscreen(screen)
+    qtile.focus_screen(screen)
+
+
+@lazy.function
+def show_group(qtile, name, screen):
+    _show_group(qtile, name, screen)
+
+
+@lazy.function
+def window_to_group(qtile, name, screen):
+    window = qtile.current_window
+    if window is None:
+        return
+    window.togroup(name)
+    _show_group(qtile, name, screen)
+
+
+for screen, (mods, set_groups) in enumerate([([mod], main_groups), ([mod, "control"], second_groups)]):
+    where = "main" if screen == 0 else "second"
+    for number, group in enumerate(set_groups, start=1):
+        keys.extend([
+            Key(mods, str(number), show_group(group.name, screen),
+                desc=f"Show workspace {number} on the {where} monitor"),
+            Key(mods + ["shift"], str(number), window_to_group(group.name, screen),
+                desc=f"Move window to workspace {number} on the {where} monitor"),
+        ])
+
+
+@hook.subscribe.startup_complete
+@hook.subscribe.screens_reconfigured
+def keep_groups_on_their_monitor():
+    """When the second monitor appears, make sure it shows one of its own
+    workspaces (Qtile would otherwise hand it any free one)."""
+    from libqtile import qtile
+    if len(qtile.screens) < 2:
+        return
+    second_names = {g.name for g in second_groups}
+    if qtile.screens[0].group.name in second_names:
+        qtile.groups_map["1"].toscreen(0)
+    if qtile.screens[1].group.name not in second_names:
+        qtile.groups_map["s1"].toscreen(1)
+
 
 # Drop-down terminal (mod+grave). Added after the loop above so it gets no
 # number key, and the bar's workspace dots don't show it.
@@ -211,9 +267,11 @@ bar_text = dict(
 # █▄▄ ▄▀█ █▀█
 # █▄█ █▀█ █▀▄
 
-screens = [
-    Screen(
-        top = bar.Bar(
+def make_bar(primary=True):
+    """Build one bar. Every screen needs its own widget objects, so this is
+    called once per screen. X allows only one system tray, so it only goes on
+    the primary (left, HDMI-1) screen."""
+    return bar.Bar(
             [
                 widget.Spacer(
                     length = 18,
@@ -231,6 +289,8 @@ screens = [
                 ),
 
                 widget.GroupBox(
+                    # Each bar shows only its own monitor's workspaces.
+                    visible_groups = [g.name for g in (main_groups if primary else second_groups)],
                     fontsize = 16,
                     borderwidth = 0,
                     highlight_method = 'block',
@@ -323,6 +383,7 @@ screens = [
                     background = '#52548D',
                 ),
 
+                *([
                 widget.Systray(
                     background = '#046F5F',
                     icon_size = 24,
@@ -337,6 +398,7 @@ screens = [
                     filename = '~/.config/qtile/Assets/2.png',
                     background = '#52548D',
                 ),
+                ] if primary else []),
 
                 widget.Spacer(
                     length = 6,
@@ -409,10 +471,16 @@ screens = [
             ],
             25,  # Bar size (all axis)
             margin = [0,8,6,8] # Bar margin (Top,Right,Bottom,Left)
-        ),
-        wallpaper='~/.config/qtile/Wallpaper/woodland-treehouse.webp',
-        wallpaper_mode="fill",
-    ),
+        )
+
+
+wallpaper = '~/.config/qtile/Wallpaper/woodland-treehouse.webp'  # also in scripts/lock.sh
+
+# Screen 0 is the left monitor (HDMI-1, main), screen 1 the right (DP-1).
+# With only one monitor connected, Qtile just uses the first entry.
+screens = [
+    Screen(top = make_bar(primary=True), wallpaper = wallpaper, wallpaper_mode = "fill"),
+    Screen(top = make_bar(primary=False), wallpaper = wallpaper, wallpaper_mode = "fill"),
 ]
 
 # Drag floating layouts.
@@ -426,16 +494,17 @@ mouse = [
 # always matches the keys above. scripts/keybindings.sh shows it in rofi.
 def write_keybinding_list():
     names = {"mod4": "Super", "mod1": "Alt", "control": "Ctrl", "shift": "Shift"}
-    group_keys = {g.name for g in groups}
     lines = []
     for key in keys:
-        if key.key in group_keys:
+        if key.key.isdigit():
             continue  # summarised below instead of nine lines each
         combo = " + ".join([names.get(m, m) for m in key.modifiers] + [key.key])
         lines.append(f"{combo:<30}{key.desc}")
     lines += [
-        f"{'Super + 1-9':<30}Switch to workspace",
-        f"{'Super + Shift + 1-9':<30}Move window to workspace",
+        f"{'Super + 1-9':<30}Show workspace on the main monitor",
+        f"{'Super + Shift + 1-9':<30}Move window to workspace on the main monitor",
+        f"{'Super + Ctrl + 1-9':<30}Show workspace on the second monitor",
+        f"{'Super + Ctrl + Shift + 1-9':<30}Move window to workspace on the second monitor",
         f"{'Super + left drag':<30}Move floating window",
         f"{'Super + right drag':<30}Resize floating window",
         f"{'Super + middle click':<30}Bring window to front",
