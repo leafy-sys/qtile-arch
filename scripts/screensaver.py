@@ -14,8 +14,11 @@ screensaver_aurora.py; point autostart.sh and the key at it to switch back.
 Uses only the standard library (tkinter), in the bar's teal/purple colours.
 """
 
+import ctypes
 import os
 import random
+import re
+import subprocess
 import signal
 import sys
 import time
@@ -37,6 +40,42 @@ CLOCK = "#00DC6C"
 CLOCK_DIM = "#52548D"
 
 
+def window_size(window_id):
+    """Width and height of an X window (the one xsecurelock gives us)."""
+    try:
+        x11 = ctypes.CDLL("libX11.so.6")
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        display = x11.XOpenDisplay(None)
+        if not display:
+            return None
+        display = ctypes.c_void_p(display)
+        root, border, depth = ctypes.c_ulong(), ctypes.c_uint(), ctypes.c_uint()
+        x, y = ctypes.c_int(), ctypes.c_int()
+        w, h = ctypes.c_uint(), ctypes.c_uint()
+        ok = x11.XGetGeometry(display, ctypes.c_ulong(int(window_id, 0)),
+                              ctypes.byref(root), ctypes.byref(x), ctypes.byref(y),
+                              ctypes.byref(w), ctypes.byref(h),
+                              ctypes.byref(border), ctypes.byref(depth))
+        x11.XCloseDisplay(display)
+        return (w.value, h.value) if ok else None
+    except (OSError, ValueError):
+        return None
+
+
+def monitors(width, height):
+    """(x, y, w, h) of each monitor, from xrandr. With two monitors the X
+    screen spans both, so the clock is drawn once per monitor instead of in
+    the middle of the whole screen (which is the seam between them)."""
+    try:
+        out = subprocess.run(["xrandr", "--listmonitors"], capture_output=True,
+                             text=True, timeout=2).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        out = ""
+    found = [(int(x), int(y), int(w), int(h)) for w, h, x, y in
+             re.findall(r"(\d+)/\d+x(\d+)/\d+\+(\d+)\+(\d+)", out)]
+    return found or [(0, 0, width, height)]
+
+
 class Rain:
     def __init__(self, embed=None):
         if embed:
@@ -46,6 +85,13 @@ class Rain:
             self.root = tk.Tk(className="screensaver")
         self.w = self.root.winfo_screenwidth()
         self.h = self.root.winfo_screenheight()
+        if embed:
+            # xsecurelock runs one copy per monitor, each in a window the size
+            # of that monitor; draw to fit the window, not the whole X screen.
+            self.w, self.h = window_size(embed) or (self.w, self.h)
+            self.monitors = [(0, 0, self.w, self.h)]
+        else:
+            self.monitors = monitors(self.w, self.h)
         if not embed:
             self.root.overrideredirect(True)  # no WM decorations, above everything
             self.root.geometry(f"{self.w}x{self.h}+0+0")
@@ -84,12 +130,16 @@ class Rain:
         self.tick()
 
     def _make_clock(self):
-        self.clock_box = self.canvas.create_rectangle(0, 0, 1, 1, fill=BG,
-                                                      outline=CLOCK_DIM, width=2)
-        self.clock = self.canvas.create_text(0, 0, fill=CLOCK,
-                                             font=("IBM Plex Mono", 84, "bold"))
-        self.date = self.canvas.create_text(0, 0, fill=CLOCK_DIM,
-                                            font=("IBM Plex Mono", 20))
+        # One clock (box, time, date) per monitor.
+        self.clocks = []
+        for _ in self.monitors:
+            box = self.canvas.create_rectangle(0, 0, 1, 1, fill=BG,
+                                               outline=CLOCK_DIM, width=2)
+            clock = self.canvas.create_text(0, 0, fill=CLOCK,
+                                            font=("IBM Plex Mono", 84, "bold"))
+            date = self.canvas.create_text(0, 0, fill=CLOCK_DIM,
+                                           font=("IBM Plex Mono", 20))
+            self.clocks.append((box, clock, date))
 
     def tick(self):
         self.frame += 1
@@ -130,15 +180,17 @@ class Rain:
         self.root.after(1000 // FPS, self.tick)
 
     def _update_clock(self):
-        # Fixed in the middle of the screen.
-        cx, cy = self.w / 2, self.h / 2
-        self.canvas.coords(self.clock, cx, cy - 18)
-        self.canvas.coords(self.date, cx, cy + 52)
-        self.canvas.itemconfigure(self.clock, text=time.strftime("%H:%M"))
-        self.canvas.itemconfigure(self.date, text=time.strftime("%A, %d %B"))
-        self.canvas.coords(self.clock_box, cx - 225, cy - 85, cx + 225, cy + 85)
-        for item in (self.clock_box, self.clock, self.date):
-            self.canvas.tag_raise(item)
+        # Fixed in the middle of each monitor.
+        now, today = time.strftime("%H:%M"), time.strftime("%A, %d %B")
+        for (mx, my, mw, mh), (box, clock, date) in zip(self.monitors, self.clocks):
+            cx, cy = mx + mw / 2, my + mh / 2
+            self.canvas.coords(clock, cx, cy - 18)
+            self.canvas.coords(date, cx, cy + 52)
+            self.canvas.itemconfigure(clock, text=now)
+            self.canvas.itemconfigure(date, text=today)
+            self.canvas.coords(box, cx - 225, cy - 85, cx + 225, cy + 85)
+            for item in (box, clock, date):
+                self.canvas.tag_raise(item)
 
     def _grab(self):
         # Keep keys from leaking to the window underneath.
