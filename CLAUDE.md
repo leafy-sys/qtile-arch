@@ -5,7 +5,7 @@ Personal Qtile setup on Arch Linux, **X11 backend** (not Wayland), Qtile 0.37.x,
 ## Layout
 - `config.py` — everything: keys, groups, layouts, bar, hooks.
 - `scripts/autostart.sh` — run once at login (monitor layout, picom, polkit, wired, nm-applet, xss-lock).
-- `scripts/monitors.sh` — xrandr layout; turns DP-1 on to the right of HDMI-1 when it's connected. Qtile doesn't enable new outputs itself.
+- `scripts/monitors.sh` — xrandr layout; puts whichever DP-* output is connected (DP-1 or DP-2; the name can change after the monitor sleeps) to the right of HDMI-1. Also run by the `screen_change` hook in `config.py`; it exits early when the layout is already right, so its own xrandr call doesn't loop. Qtile doesn't enable new outputs itself.
 - `scripts/screensaver.py` — binary rain screensaver (tkinter). Run by xss-lock as its notifier after 10 min idle, by mod+shift+Escape, and inside xsecurelock as the lock screen background (it embeds into `$XSCREENSAVER_WINDOW` when set). `screensaver_aurora.py` is an older alternative.
 - `scripts/idle_times.py` — sets X idle timers at login (ctypes, no xorg-xset): screensaver 10 min, lock 20 min, monitor off 30 min.
 - `scripts/lock.sh` — xsecurelock with the rain behind the password prompt; falls back to i3lock + `make_lock_image.py` (blurred wallpaper) if xsecurelock is missing.
@@ -30,7 +30,9 @@ Personal Qtile setup on Arch Linux, **X11 backend** (not Wayland), Qtile 0.37.x,
 - `qtile.cmd_*` methods no longer exist; use `lazy.spawn(...)` in `mouse_callbacks`.
 
 ## Open issue
-- On 2026-12-20, booting with both monitors connected made the X server reset ~60 s after every login (back to the SDDM login screen). Qtile's log only shows the disconnect; no kernel/GPU errors. Plugging DP-1 in after login works. Cause not found yet.
+- Booting with both monitors connected made the X server reset ~60 s after login (back to the SDDM login screen), and login took ~30 s first. Seen 2026-12-20 and 2026-12-21. Plugging DP-1 in after login works.
+  - Likely cause (found 2026-12-21): `/etc/sddm.conf` had `DisplayServer=wayland`, but `weston` (the Wayland greeter) isn't installed. So SDDM fell back to rootless `x11-user` mode on every boot. With two monitors at the greeter, that mode logged "Session started false" after a 30 s timeout, then lost X 60 s later. With only HDMI-1 connected it worked straight away.
+  - Fix: set `DisplayServer=x11` in `/etc/sddm.conf`. Not yet confirmed with both monitors connected at boot.
 
 ## Dependencies
 `python-dbus-fast` (Mpris2 widget), `xsecurelock`, `i3lock` (fallback), `tk`, `xss-lock`, `gsimplecal`, `python-pillow`, `rofi`, `picom`, `flameshot`, `playerctl`, `brightnessctl`, `pactl`.

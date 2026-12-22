@@ -192,6 +192,15 @@ for screen, (mods, set_groups) in enumerate([([mod], main_groups), ([mod, "contr
         ])
 
 
+@hook.subscribe.screen_change
+def arrange_monitors(event):
+    """Re-run monitors.sh whenever the outputs change (plugged, unplugged,
+    or the DP monitor waking up under a new name), so the screens never get
+    left mirrored. The script does nothing if the layout is already right,
+    so the event its own xrandr call fires doesn't loop."""
+    subprocess.Popen([f"{scripts}/monitors.sh"])
+
+
 @hook.subscribe.startup_complete
 @hook.subscribe.screens_reconfigured
 def keep_groups_on_their_monitor():
@@ -476,7 +485,7 @@ def make_bar(primary=True):
 
 wallpaper = '~/.config/qtile/Wallpaper/woodland-treehouse.webp'  # also in scripts/lock.sh
 
-# Screen 0 is the left monitor (HDMI-1, main), screen 1 the right (DP-1).
+# Screen 0 is the left monitor (HDMI-1, main), screen 1 the right (DP-1 or DP-2).
 # With only one monitor connected, Qtile just uses the first entry.
 screens = [
     Screen(top = make_bar(primary=True), wallpaper = wallpaper, wallpaper_mode = "fill"),
